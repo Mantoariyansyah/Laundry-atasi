@@ -277,9 +277,9 @@ function OwnerOrdersPage() {
             · {tr(`${dashboard?.activeOrders ?? 0} aktif`, `${dashboard?.activeOrders ?? 0} active`)} {scopeSuffix}
           </p>
         </div>
-        <div className="flex shrink-0 flex-nowrap items-center gap-2.5 md:justify-end">
-          <DateRangeFilter className="shrink-0" />
-          <Button variant="outline" className="shrink-0 whitespace-nowrap" icon={<Download className="h-4 w-4" />} onClick={exportCsv}>
+        <div className="flex w-full flex-wrap items-center gap-2.5 md:w-auto md:shrink-0 md:flex-nowrap md:justify-end">
+          <DateRangeFilter className="w-full min-w-0 sm:w-auto sm:shrink-0" />
+          <Button variant="outline" className="w-full justify-center whitespace-nowrap sm:w-auto sm:shrink-0" icon={<Download className="h-4 w-4" />} onClick={exportCsv}>
             {tr('Ekspor CSV', 'Export CSV')}
           </Button>
         </div>

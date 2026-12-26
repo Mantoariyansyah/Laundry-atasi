@@ -288,8 +288,8 @@ function OwnerDashboardPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-        <div className="min-w-0">
+      <div className="flex flex-col gap-3 md:flex-row md:flex-nowrap md:items-start md:justify-between md:gap-4">
+        <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
             <h1 className="page-title">{tr('Dasbor', 'Dashboard')}</h1>
             <BranchScopeTag />
@@ -298,9 +298,9 @@ function OwnerDashboardPage() {
             {rangeText} · {displayScopeLabel} · {tr('Diperbarui', 'Updated')} {formatTime(now)} WIB
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <DateRangeFilter />
-          <Button variant="outline" icon={<Download className="h-4 w-4" />} onClick={onExport}>
+        <div className="flex w-full flex-wrap items-center gap-2.5 md:w-auto md:shrink-0 md:flex-nowrap md:justify-end">
+          <DateRangeFilter className="w-full min-w-0 sm:w-auto sm:shrink-0" />
+          <Button variant="outline" className="w-full justify-center whitespace-nowrap sm:w-auto sm:shrink-0" icon={<Download className="h-4 w-4" />} onClick={onExport}>
             {tr('Ekspor laporan', 'Export report')}
           </Button>
         </div>

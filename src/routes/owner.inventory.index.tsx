@@ -151,8 +151,8 @@ function OwnerInventoryOverviewPage() {
             )}
           </p>
         </div>
-        <div className="flex shrink-0 flex-nowrap items-center gap-2.5 md:justify-end">
-          <DateRangeFilter className="shrink-0" />
+        <div className="flex w-full flex-wrap items-center gap-2.5 md:w-auto md:shrink-0 md:flex-nowrap md:justify-end">
+          <DateRangeFilter className="w-full min-w-0 sm:w-auto sm:shrink-0" />
         </div>
       </div>
 
