@@ -1,0 +1,27 @@
+# Dependencies
+node_modules
+
+# Build output
+dist
+coverage
+*.tsbuildinfo
+
+# Env
+.env
+.env.local
+.env.*.local
+
+# Prisma generated client
+src/generated
+
+# Local development PostgreSQL cluster (initdb data directory + logs)
+.pgdata
+.pglog
+*.log
+
+# Editor / OS
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+Thumbs.db

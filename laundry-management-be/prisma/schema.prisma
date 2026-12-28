@@ -1,0 +1,792 @@
+// Atasi Laundry Management System — PostgreSQL schema (ERD v0.3).
+// - Multi-tenant: every business table carries tenant_id.
+// - Prisma models intentionally define scalar columns only; composite FKs, RLS policies,
+//   partial unique indexes and CHECK constraints are added in the SQL migration.
+// - Contract target: laundry-management-fe/src/types/domain.ts.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/* ------------------------------------------------------------------ */
+/* Enums                                                               */
+/* ------------------------------------------------------------------ */
+
+enum SessionRole {
+  owner
+  employee
+}
+
+enum AttendanceStatus {
+  Present
+  Late
+  On_leave @map("On leave")
+}
+
+enum MembershipTier {
+  Gold_member   @map("Gold member")
+  Silver_member @map("Silver member")
+  Member
+  Basic_member  @map("Basic member")
+  Non_member    @map("Non-member")
+}
+
+enum ServiceUnit {
+  kg
+  pcs
+  m2   @map("m²")
+  pair
+}
+
+enum MaterialUnit {
+  kg
+  L
+  roll
+  pcs
+}
+
+enum StockMovementType {
+  Stock_in  @map("Stock in")
+  Stock_out @map("Stock out")
+  Transfer
+}
+
+enum TransferStatus {
+  Pending
+  Approved
+  Received
+  Rejected
+}
+
+enum PaymentMethod {
+  Cash
+  QRIS
+  Debit_Transfer  @map("Debit / Transfer")
+  Customer_wallet @map("Customer wallet")
+}
+
+enum PaymentStatus {
+  Paid
+  Unpaid
+}
+
+enum ProductionStage {
+  Received
+  Sorting
+  Washing
+  Drying
+  Ironing
+  Packing
+  Ready_for_pickup @map("Ready for pickup")
+  Completed
+}
+
+enum ShiftStatus {
+  Open
+  Closed
+}
+
+enum PayrollStatus {
+  Scheduled
+  Approved
+}
+
+enum CashMovementKind {
+  opening
+  cash_sale
+  cash_drop
+  adjustment
+  closing
+}
+
+/* ------------------------------------------------------------------ */
+/* Platform & tenant                                                   */
+/* ------------------------------------------------------------------ */
+
+model Tenant {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  slug      String   @unique
+  legalName String?  @map("legal_name")
+  status    String   @default("active")
+  timezone  String   @default("Asia/Jakarta")
+  currency  String   @default("IDR")
+  logoUrl   String?  @map("logo_url")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("tenants")
+}
+
+model TenantSubscription {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  plan        String
+  status      String
+  startedAt   DateTime  @default(now()) @map("started_at") @db.Timestamptz(3)
+  endsAt      DateTime? @map("ends_at") @db.Timestamptz(3)
+  maxBranches Int?      @map("max_branches")
+  maxUsers    Int?      @map("max_users")
+  price       Int       @default(0)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([tenantId])
+  @@map("tenant_subscriptions")
+}
+
+model Settings {
+  tenantId              String   @id @map("tenant_id") @db.Uuid
+  businessName          String   @default("Atasi Laundry") @map("business_name")
+  ownerName             String   @map("owner_name")
+  ownerEmail            String   @map("owner_email")
+  ownerPhone            String   @map("owner_phone")
+  address               String
+  timezone              String   @default("Asia/Jakarta (WIB)")
+  currency              String   @default("IDR — Indonesian Rupiah")
+  dailySummary          Boolean  @default(true) @map("daily_summary")
+  lowStockAlert         Boolean  @default(true) @map("low_stock_alert")
+  newTransferRequest    Boolean  @default(true) @map("new_transfer_request")
+  payrollReminder       Boolean  @default(true) @map("payroll_reminder")
+  whatsapp              Json
+  inventory             Json
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("settings")
+}
+
+model Role {
+  tenantId    String   @map("tenant_id") @db.Uuid
+  key         String
+  label       String
+  description String
+  locked      Boolean  @default(false)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, key])
+  @@map("roles")
+}
+
+model Permission {
+  key       String   @id
+  groupName String   @map("group_name")
+  label     String
+  hint      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  tenantId      String   @map("tenant_id") @db.Uuid
+  roleKey       String   @map("role_key")
+  permissionKey String   @map("permission_key")
+  allowed       Boolean  @default(false)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, roleKey, permissionKey])
+  @@index([tenantId, permissionKey])
+  @@map("role_permissions")
+}
+
+/* ------------------------------------------------------------------ */
+/* Branches, users, employees, devices & sessions                      */
+/* ------------------------------------------------------------------ */
+
+model Branch {
+  tenantId          String   @map("tenant_id") @db.Uuid
+  branchCode        String   @map("branch_code") @db.VarChar(8)
+  name              String
+  city              String
+  address           String
+  phone             String
+  openHours         String   @map("open_hours")
+  manager           String
+  branchPinHash     String   @map("branch_pin_hash")
+  pinUpdatedByUserId String? @map("pin_updated_by_user_id") @db.Uuid
+  pinUpdatedAt      DateTime? @map("pin_updated_at") @db.Timestamptz(3)
+  logoUrl           String?  @map("logo_url")
+  status            String   @default("Open")
+  openedAt          DateTime @default(now()) @map("opened_at") @db.Date
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, branchCode])
+  @@map("branches")
+}
+
+model User {
+  tenantId      String    @map("tenant_id") @db.Uuid
+  id            String    @id @default(uuid()) @db.Uuid
+  staffId       String    @map("staff_id")
+  name          String
+  title         String
+  role          String
+  roleKey       String    @map("role_key")
+  branchCode    String?   @map("branch_code") @db.VarChar(8)
+  pinHash       String?   @map("pin_hash")
+  pinUpdatedAt  DateTime? @map("pin_updated_at") @db.Timestamptz(3)
+  email         String
+  phone         String
+  isActive      Boolean   @default(true) @map("is_active")
+  deactivatedAt DateTime? @map("deactivated_at") @db.Timestamptz(3)
+  lastLoginAt   DateTime? @map("last_login_at") @db.Timestamptz(3)
+  joined        DateTime  @default(now()) @map("joined") @db.Date
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, staffId])
+  @@unique([tenantId, email])
+  @@index([tenantId, branchCode])
+  @@map("users")
+}
+
+model Employee {
+  tenantId   String   @map("tenant_id") @db.Uuid
+  id         String   @db.VarChar(24)
+  userId     String?  @map("user_id") @db.Uuid
+  branchCode String   @map("branch_code") @db.VarChar(8)
+  name       String
+  email      String
+  phone      String
+  role       String
+  shift      String
+  joined     DateTime @default(now()) @map("joined") @db.Date
+  isActive   Boolean  @default(true) @map("is_active")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, id])
+  @@unique([tenantId, userId])
+  @@unique([tenantId, email])
+  @@index([tenantId, branchCode])
+  @@map("employees")
+}
+
+model Device {
+  tenantId             String    @map("tenant_id") @db.Uuid
+  id                   String    @default(uuid()) @db.Uuid
+  branchCode           String    @map("branch_code") @db.VarChar(8)
+  deviceCode           String    @map("device_code")
+  name                 String
+  platform             String
+  deviceFingerprintHash String?  @map("device_fingerprint_hash")
+  isActive             Boolean   @default(true) @map("is_active")
+  registeredByUserId   String?   @map("registered_by_user_id") @db.Uuid
+  registeredAt         DateTime  @default(now()) @map("registered_at") @db.Timestamptz(3)
+  lastSeenAt           DateTime? @map("last_seen_at") @db.Timestamptz(3)
+  revokedAt            DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, id])
+  @@unique([tenantId, deviceCode])
+  @@index([tenantId, branchCode])
+  @@map("devices")
+}
+
+model LoginSession {
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  branchCode    String?   @map("branch_code") @db.VarChar(8)
+  deviceId      String?   @map("device_id") @db.Uuid
+  tokenHash     String    @unique @map("token_hash")
+  ipAddress     String?   @map("ip_address")
+  deviceInfo    String?   @map("device_info")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastUsedAt    DateTime? @map("last_used_at") @db.Timestamptz(3)
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(3)
+  revokedReason String?   @map("revoked_reason")
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([expiresAt])
+  @@index([tenantId, userId])
+  @@map("login_sessions")
+}
+
+/* ------------------------------------------------------------------ */
+/* Customers, services & materials                                     */
+/* ------------------------------------------------------------------ */
+
+model Customer {
+  tenantId        String    @map("tenant_id") @db.Uuid
+  id              String   
+  name            String
+  phone           String
+  phoneNormalized String    @map("phone_normalized")
+  email           String    @default("")
+  address         String?
+  branchCode      String    @map("branch_code") @db.VarChar(8)
+  memberId        String    @map("member_id")
+  tier            MembershipTier @default(Member)
+  walletBalance   Int       @default(0) @map("wallet_balance")
+  points          Int       @default(0)
+  visits          Int       @default(0)
+  lastVisit       DateTime? @map("last_visit") @db.Timestamptz(3)
+  joined          DateTime  @default(now()) @db.Timestamptz(3)
+  favoriteService String    @default("—") @map("favorite_service")
+  tierSince       DateTime  @default(now()) @map("tier_since") @db.Timestamptz(3)
+  totalSpent      Int       @default(0) @map("total_spent")
+  note            String    @default("")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, id])
+  @@unique([tenantId, phoneNormalized])
+  @@unique([tenantId, memberId])
+  @@index([tenantId, branchCode])
+  @@map("customers")
+}
+
+model ServiceCategory {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  name      String
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, name])
+  @@map("service_categories")
+}
+
+model Service {
+  tenantId       String      @map("tenant_id") @db.Uuid
+  id             String     
+  code           String
+  name           String
+  categoryName   String      @map("category_name")
+  price          Int
+  unit           ServiceUnit
+  minQty         Decimal     @map("min_qty") @db.Decimal(12, 3)
+  turnaround     String
+  turnaroundDays Int         @map("turnaround_days")
+  active         Boolean     @default(true)
+  description    String      @default("")
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, categoryName])
+  @@map("services")
+}
+
+model ServiceBranchPrice {
+  tenantId   String   @map("tenant_id") @db.Uuid
+  serviceId  String   @map("service_id")
+  branchCode String   @map("branch_code") @db.VarChar(8)
+  price      Int
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, serviceId, branchCode])
+  @@map("service_branch_prices")
+}
+
+model Material {
+  tenantId     String       @map("tenant_id") @db.Uuid
+  id           String      
+  name         String
+  unit         MaterialUnit
+  minLevel     Decimal      @map("min_level") @db.Decimal(12, 3)
+  costPerUnit  Int          @map("cost_per_unit")
+  usagePerWeek Decimal      @map("usage_per_week") @db.Decimal(12, 3)
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, id])
+  @@map("materials")
+}
+
+model MaterialStock {
+  tenantId   String   @map("tenant_id") @db.Uuid
+  materialId String   @map("material_id")
+  branchCode String   @map("branch_code") @db.VarChar(8)
+  qty        Decimal  @default(0) @db.Decimal(12, 3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, materialId, branchCode])
+  @@map("material_stocks")
+}
+
+model RecipeLine {
+  tenantId   String       @map("tenant_id") @db.Uuid
+  serviceId  String       @map("service_id")
+  materialId String       @map("material_id")
+  qtyPerKg   Decimal      @map("qty_per_kg") @db.Decimal(12, 4)
+  unit       MaterialUnit
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, serviceId, materialId])
+  @@map("recipe_lines")
+}
+
+/* ------------------------------------------------------------------ */
+/* Orders & POS shifts                                                 */
+/* ------------------------------------------------------------------ */
+
+model Order {
+  tenantId      String          @map("tenant_id") @db.Uuid
+  id            String          @db.VarChar(24)
+  branchCode    String          @map("branch_code") @db.VarChar(8)
+  customerId    String?         @map("customer_id")
+  shiftId       String          @map("shift_id") @db.VarChar(24)
+  createdByUserId String        @map("created_by_user_id") @db.Uuid
+  cashierName   String          @map("cashier_name")
+  customerName  String          @map("customer_name")
+  customerTier  MembershipTier  @map("customer_tier")
+  customerPhone String          @map("customer_phone")
+  address       String?
+  note          String          @default("")
+  subtotal      Int
+  discount      Int             @default(0)
+  total         Int
+  paymentMethod PaymentMethod   @map("payment_method")
+  paymentStatus PaymentStatus   @default(Paid) @map("payment_status")
+  stage         ProductionStage @default(Received)
+  cashReceived  Int?            @map("cash_received")
+  change        Int?
+  cashback      Int             @default(0)
+  createdAt     DateTime        @map("created_at") @db.Timestamptz(3)
+  readyAt       DateTime        @map("ready_at") @db.Timestamptz(3)
+  paidAt        DateTime?       @map("paid_at") @db.Timestamptz(3)
+  completedAt   DateTime?       @map("completed_at") @db.Timestamptz(3)
+  terminal      String
+  updatedAt     DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, id])
+  @@index([tenantId, branchCode, createdAt])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, paidAt])
+  @@index([tenantId, stage])
+  @@index([tenantId, shiftId])
+  @@map("orders")
+}
+
+model OrderItem {
+  tenantId   String      @map("tenant_id") @db.Uuid
+  id         String      @default(uuid()) @db.Uuid
+  orderId    String      @map("order_id") @db.VarChar(24)
+  serviceId  String      @map("service_id")
+  name       String
+  category   String
+  qty        Decimal     @db.Decimal(12, 3)
+  unit       ServiceUnit
+  unitPrice  Int         @map("unit_price")
+  total      Int
+  turnaround String
+  createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, id])
+  @@index([tenantId, orderId])
+  @@map("order_items")
+}
+
+model PosShift {
+  tenantId     String      @map("tenant_id") @db.Uuid
+  id           String      @db.VarChar(24)
+  branchCode   String      @map("branch_code") @db.VarChar(8)
+  openedByUserId String    @map("opened_by_user_id") @db.Uuid
+  deviceId     String?     @map("device_id") @db.Uuid
+  cashierName  String      @map("cashier_name")
+  terminal     String
+  label        String      @default("Morning shift")
+  status       ShiftStatus @default(Closed)
+  openingFloat Int         @map("opening_float")
+  countedCash  Int?        @map("counted_cash")
+  cashDrop     Int         @default(0) @map("cash_drop")
+  openedAt     DateTime    @map("opened_at") @db.Timestamptz(3)
+  endsAt       DateTime    @map("ends_at") @db.Timestamptz(3)
+  closedAt     DateTime?   @map("closed_at") @db.Timestamptz(3)
+  cashDropTime DateTime?   @map("cash_drop_time") @db.Timestamptz(3)
+  dropRef      String      @default("") @map("drop_ref")
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, id])
+  @@index([tenantId, branchCode, openedAt])
+  @@map("pos_shifts")
+}
+
+model CashMovement {
+  tenantId       String           @map("tenant_id") @db.Uuid
+  id             String           @default(uuid()) @db.Uuid
+  shiftId        String           @map("shift_id") @db.VarChar(24)
+  kind           CashMovementKind
+  label          String
+  sublabel       String           @default("")
+  amount         Int
+  occurredAt     DateTime         @map("occurred_at") @db.Timestamptz(3)
+  createdByUserId String          @map("created_by_user_id") @db.Uuid
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, id])
+  @@index([tenantId, shiftId])
+  @@map("cash_movements")
+}
+
+/* ------------------------------------------------------------------ */
+/* Inventory & owner ledgers                                           */
+/* ------------------------------------------------------------------ */
+
+model StockMovement {
+  tenantId         String            @map("tenant_id") @db.Uuid
+  id               String            @db.VarChar(24)
+  branchCode       String            @map("branch_code") @db.VarChar(8)
+  toBranchCode     String?           @map("to_branch_code") @db.VarChar(8)
+  materialId       String            @map("material_id")
+  transferId       String?           @map("transfer_id") @db.VarChar(24)
+  type             StockMovementType
+  qty              Decimal           @db.Decimal(12, 3)
+  unitCost         Int?              @map("unit_cost")
+  reference        String
+  reason           String?
+  supplier         String?
+  invoice          String?
+  note             String?
+  recordedByUserId String            @map("recorded_by_user_id") @db.Uuid
+  occurredAt       DateTime          @map("occurred_at") @db.Timestamptz(3)
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, id])
+  @@index([tenantId, branchCode, occurredAt])
+  @@index([tenantId, materialId])
+  @@index([tenantId, transferId])
+  @@map("stock_movements")
+}
+
+model Transfer {
+  tenantId         String         @map("tenant_id") @db.Uuid
+  id               String         @db.VarChar(24)
+  fromCode         String         @map("from_code") @db.VarChar(8)
+  toCode           String         @map("to_code") @db.VarChar(8)
+  status           TransferStatus @default(Pending)
+  requestedByUserId String        @map("requested_by_user_id") @db.Uuid
+  requestedAt      DateTime       @map("requested_at") @db.Timestamptz(3)
+  approvedByUserId String?        @map("approved_by_user_id") @db.Uuid
+  approvedAt       DateTime?      @map("approved_at") @db.Timestamptz(3)
+  receivedByUserId String?        @map("received_by_user_id") @db.Uuid
+  receivedAt       DateTime?      @map("received_at") @db.Timestamptz(3)
+  note             String?
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, id])
+  @@index([tenantId, status])
+  @@map("transfers")
+}
+
+model TransferItem {
+  tenantId   String   @map("tenant_id") @db.Uuid
+  transferId String   @map("transfer_id") @db.VarChar(24)
+  materialId String   @map("material_id")
+  qty        Decimal  @db.Decimal(12, 3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, transferId, materialId])
+  @@map("transfer_items")
+}
+
+model BranchStockRecord {
+  tenantId         String   @map("tenant_id") @db.Uuid
+  id               String   @db.VarChar(24)
+  branchCode       String   @map("branch_code") @db.VarChar(8)
+  materialId       String?  @map("material_id")
+  materialName     String   @map("material_name")
+  qty              Decimal  @db.Decimal(12, 3)
+  unit             String   @db.VarChar(16)
+  price            Int
+  recordDate       DateTime @map("record_date") @db.Date
+  note             String   @default("")
+  recordedByUserId String   @map("recorded_by_user_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, id])
+  @@index([tenantId, branchCode, recordDate])
+  @@map("branch_stock_records")
+}
+
+model SalaryRecord {
+  tenantId         String   @map("tenant_id") @db.Uuid
+  id               String   @db.VarChar(24)
+  branchCode       String   @map("branch_code") @db.VarChar(8)
+  employeeId       String?  @map("employee_id") @db.VarChar(24)
+  employeeName     String   @map("employee_name")
+  amount           Int
+  payDate          DateTime @map("pay_date") @db.Date
+  note             String   @default("")
+  recordedByUserId String   @map("recorded_by_user_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, id])
+  @@index([tenantId, branchCode, payDate])
+  @@map("salary_records")
+}
+
+model Expense {
+  tenantId         String   @map("tenant_id") @db.Uuid
+  id               String   @db.VarChar(24)
+  branchCode       String?  @map("branch_code") @db.VarChar(8)
+  label            String
+  category         String
+  amount           Int
+  expenseDate      DateTime @map("expense_date") @db.Date
+  note             String   @default("")
+  recordedByUserId String   @map("recorded_by_user_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, id])
+  @@index([tenantId, expenseDate])
+  @@index([tenantId, branchCode])
+  @@map("expenses")
+}
+
+/* ------------------------------------------------------------------ */
+/* HR, payroll, ledgers & audit                                        */
+/* ------------------------------------------------------------------ */
+
+model Attendance {
+  tenantId   String           @map("tenant_id") @db.Uuid
+  id         String           @default(uuid()) @db.Uuid
+  employeeId String           @map("employee_id") @db.VarChar(24)
+  workDate   DateTime         @map("work_date") @db.Date
+  status     AttendanceStatus
+  clockIn    DateTime?        @map("clock_in") @db.Timestamptz(3)
+  clockOut   DateTime?        @map("clock_out") @db.Timestamptz(3)
+  note       String           @default("")
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, id])
+  @@unique([tenantId, employeeId, workDate])
+  @@index([tenantId, workDate])
+  @@map("attendances")
+}
+
+model PayrollRun {
+  tenantId        String    @map("tenant_id") @db.Uuid
+  id              String    @default(uuid()) @db.Uuid
+  status          PayrollStatus @default(Scheduled)
+  scheduledFor    DateTime  @map("scheduled_for") @db.Date
+  baseTotal       Int       @default(0) @map("base_total")
+  allowancesTotal Int       @default(0) @map("allowances_total")
+  overtimeTotal   Int       @default(0) @map("overtime_total")
+  overtimeHours   Decimal   @default(0) @map("overtime_hours") @db.Decimal(10, 2)
+  total           Int       @default(0)
+  employeeCount   Int       @default(0) @map("employee_count")
+  processedByUserId String? @map("processed_by_user_id") @db.Uuid
+  processedAt     DateTime? @map("processed_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, id])
+  @@map("payroll_runs")
+}
+
+model PayrollItem {
+  tenantId        String   @map("tenant_id") @db.Uuid
+  id              String   @default(uuid()) @db.Uuid
+  payrollRunId    String   @map("payroll_run_id") @db.Uuid
+  employeeId      String   @map("employee_id") @db.VarChar(24)
+  baseAmount      Int      @map("base_amount")
+  allowancesAmount Int     @map("allowances_amount")
+  overtimeHours   Decimal  @default(0) @map("overtime_hours") @db.Decimal(10, 2)
+  overtimeAmount  Int      @map("overtime_amount")
+  total           Int
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, id])
+  @@unique([tenantId, payrollRunId, employeeId])
+  @@map("payroll_items")
+}
+
+model WalletTransaction {
+  tenantId        String   @map("tenant_id") @db.Uuid
+  id              String   @default(uuid()) @db.Uuid
+  customerId      String   @map("customer_id")
+  orderId         String?  @map("order_id") @db.VarChar(24)
+  type            String
+  amount          Int
+  balanceAfter    Int      @map("balance_after")
+  note            String   @default("")
+  createdByUserId String?  @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, id])
+  @@index([tenantId, customerId, createdAt])
+  @@map("wallet_transactions")
+}
+
+model PointLedger {
+  tenantId        String   @map("tenant_id") @db.Uuid
+  id              String   @default(uuid()) @db.Uuid
+  customerId      String   @map("customer_id")
+  orderId         String?  @map("order_id") @db.VarChar(24)
+  delta           Int
+  reason          String
+  balanceAfter    Int      @map("balance_after")
+  createdByUserId String?  @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, id])
+  @@index([tenantId, customerId, createdAt])
+  @@map("point_ledger")
+}
+
+model AuditLog {
+  tenantId    String   @map("tenant_id") @db.Uuid
+  id          String   @default(uuid()) @db.Uuid
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  actorType   String   @default("user") @map("actor_type")
+  action      String
+  entityType  String   @map("entity_type")
+  entityId    String   @map("entity_id")
+  beforeData  Json?    @map("before_data")
+  afterData   Json?    @map("after_data")
+  ipAddress   String?  @map("ip_address")
+  requestId   String?  @map("request_id")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, id])
+  @@index([tenantId, entityType, entityId])
+  @@index([tenantId, createdAt])
+  @@map("audit_logs")
+}
+
+model Counter {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  name      String
+  value     Int
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@id([tenantId, name])
+  @@map("counters")
+}
