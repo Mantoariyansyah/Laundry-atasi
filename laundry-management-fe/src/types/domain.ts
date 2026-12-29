@@ -48,8 +48,12 @@ export interface Branch {
   phone: string;
   openHours: string;
   manager: string;
-  /** 4-digit PIN cashiers enter together with this branch code to sign in to the POS. */
+  /** 4-digit PIN cashiers enter together with this branch code to sign in to the POS. The API never returns it; treat as empty/unknown when connected to the backend. */
   pin: string;
+  /** Name of the owner who last set/reset the branch cashier PIN (status shown in Settings → Branches). */
+  pinUpdatedByName?: string | null;
+  /** ISO timestamp of the last PIN change (status shown in Settings → Branches). */
+  pinUpdatedAt?: string | null;
   staffCount: number;
   orders: number;
   revenueJt: number;
@@ -61,6 +65,13 @@ export interface Branch {
   operatingJt: number;
   openedAt: string;
   status: 'Open';
+}
+
+/** Public branch option shown in the POS login branch picker (no PIN or financial data). */
+export interface BranchOption {
+  code: string;
+  name: string;
+  city: string;
 }
 
 export interface Customer {

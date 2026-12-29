@@ -11,6 +11,7 @@ import {
   ShiftStatus,
   StockMovementType,
   TransferStatus,
+  type Prisma,
   type PrismaClient,
 } from '../generated/prisma/client.js';
 import { hashPin } from '../lib/password.js';
@@ -243,6 +244,18 @@ export async function seedDatabase(prisma: PrismaClient, opts: { reset?: boolean
     });
   }
 
+  // Generic historical closed shift per branch for the synthetic order history (Jan–Dec 15), so each branch's
+  // latest shift (SFT-024 open for KMG, SFT-023..017 closed demo shifts) only contains demo-day orders.
+  for (const b of BRANCHES) {
+    await prisma.posShift.create({
+      data: {
+        tenantId: TENANT_ID, id: `HST-${b.code}`, branchCode: b.code, openedByUserId: cashierUserByBranch.get(b.code)!, deviceId: null, cashierName: b.cashierName,
+        terminal: `POS · ${b.code} 01`, label: 'Morning shift', status: ShiftStatus.Closed, openingFloat: 0, countedCash: 0, cashDrop: 0,
+        openedAt: at('2026-01-02', '08:00'), endsAt: at('2026-01-02', '16:00'), closedAt: at('2026-01-02', '16:00'), dropRef: '',
+      },
+    });
+  }
+
   // Historical closed shift for earlier KMG orders (keeps today's open shift SFT-024 limited to today's orders).
   await prisma.posShift.create({
     data: {
@@ -318,6 +331,103 @@ export async function seedDatabase(prisma: PrismaClient, opts: { reset?: boolean
     await prisma.orderItem.createMany({
       data: items.map((item) => ({ tenantId: TENANT_ID, orderId: seed.id, serviceId: item.serviceId, name: item.name, category: item.category, qty: item.qty, unit: item.unit, unitPrice: item.unitPrice, total: item.total, turnaround: item.turnaround })),
     });
+  }
+
+  // ------------------------------------------------------------------
+  // Synthetic order history (Jan 1 – Dec 15, 2026) so dashboards, finance,
+  // growth comparisons and the 12-month trend show realistic values.
+  // Dec 16 is intentionally excluded so the POS demo day stays exactly the 4 seeded KMG orders.
+  // ------------------------------------------------------------------
+  {
+    const perDayByMonth = [1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 5, 5]; // Jan..Dec (Dec only 1–15)
+    const monthRevenue = new Array<number>(11).fill(0); // Jan..Nov totals (rupiah)
+    const syntheticOrders: Prisma.OrderCreateManyInput[] = [];
+    const syntheticItems: Prisma.OrderItemCreateManyInput[] = [];
+    let seq = 3001;
+    let rng = 20261216;
+    const rand = (): number => {
+      rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+      return rng / 4294967296;
+    };
+    const startMs = Date.UTC(2026, 0, 1);
+    const endMs = Date.UTC(2026, 11, 16); // exclusive → up to 2026-12-15
+    for (let ms = startMs; ms < endMs; ms += 86_400_000) {
+      const dateKeyValue = new Date(ms).toISOString().slice(0, 10);
+      const monthIndex = Number(dateKeyValue.slice(5, 7)) - 1;
+      const count = perDayByMonth[monthIndex]!;
+      for (let k = 0; k < count; k += 1) {
+        const branch = BRANCHES[seq % BRANCHES.length]!;
+        // December tickets are slightly larger (holiday season) so month-over-month growth stays realistic.
+        const seasonal = monthIndex === 11 ? 1.15 : 1;
+        const mainService = rand() < 0.75 ? 'svc-001' : 'svc-002';
+        const lines: { serviceId: string; qty: number }[] = [
+          { serviceId: mainService, qty: Math.round((20 + Math.floor(rand() * 17)) * seasonal) }, // 20–36 kg (family/business loads)
+          { serviceId: 'svc-004', qty: Math.round((1 + Math.floor(rand() * 4)) * seasonal) }, // 1–4 pcs dry clean
+        ];
+        if (rand() < 0.5) lines.push({ serviceId: 'svc-006', qty: 1 });
+        if (rand() < 0.15) lines.push({ serviceId: 'svc-003', qty: Math.round((8 + Math.floor(rand() * 8)) * seasonal) });
+        const items = lines.map((line) => priceFor(line.serviceId, branch.code, line.qty));
+        const total = items.reduce((sum, item) => sum + item.total, 0);
+        const method = [PaymentMethod.Cash, PaymentMethod.QRIS, PaymentMethod.Debit_Transfer][Math.floor(rand() * 3)]!;
+        const hour = 8 + Math.floor(rand() * 11);
+        const minute = Math.floor(rand() * 60);
+        const createdAt = new Date(`${dateKeyValue}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00+07:00`);
+        const paidAt = new Date(createdAt.getTime() + 2 * 60_000);
+        const completedAt = new Date(createdAt.getTime() + 24 * 60 * 60 * 1000);
+        const orderId = `ORD-${seq}`;
+        seq += 1;
+        if (monthIndex < 11) monthRevenue[monthIndex] = (monthRevenue[monthIndex] ?? 0) + total;
+        const shiftId = `HST-${branch.code}`;
+        syntheticOrders.push({
+          tenantId: TENANT_ID, id: orderId, branchCode: branch.code, customerId: null, shiftId, createdByUserId: cashierUserByBranch.get(branch.code)!,
+          cashierName: branch.cashierName, customerName: 'Walk-in customer', customerTier: MembershipTier.Non_member, customerPhone: '—', address: '', note: '',
+          subtotal: total, discount: 0, total, paymentMethod: method, paymentStatus: PaymentStatus.Paid, stage: ProductionStage.Completed,
+          cashReceived: method === PaymentMethod.Cash ? total : null, change: 0, cashback: 0, createdAt, readyAt: createdAt, paidAt, completedAt,
+          terminal: `POS · ${branch.code} 01`,
+        });
+        for (const item of items) {
+          syntheticItems.push({
+            tenantId: TENANT_ID, orderId, serviceId: item.serviceId, name: item.name, category: item.category, qty: item.qty, unit: item.unit,
+            unitPrice: item.unitPrice, total: item.total, turnaround: item.turnaround,
+          });
+        }
+      }
+    }
+    for (let i = 0; i < syntheticOrders.length; i += 1000) await prisma.order.createMany({ data: syntheticOrders.slice(i, i + 1000) });
+    for (let i = 0; i < syntheticItems.length; i += 1000) await prisma.orderItem.createMany({ data: syntheticItems.slice(i, i + 1000) });
+
+    // Monthly payroll & operating expenses for Jan–Nov so the 12-month P&L is coherent
+    // (payroll ≈ 35% of revenue, operating expenses ≈ 13%).
+    const payrollNames = [
+      { employeeId: 'KMG-009', branchCode: 'KMG', name: 'Siti Aminah', share: 0.29 },
+      { employeeId: 'KMG-014', branchCode: 'KMG', name: 'Andi Kurniawan', share: 0.22 },
+      { employeeId: 'DGO-002', branchCode: 'DGO', name: 'Ayu Lestari', share: 0.25 },
+      { employeeId: 'MTG-002', branchCode: 'MTG', name: 'Bima Pratama', share: 0.24 },
+    ];
+    const historySalaries: Prisma.SalaryRecordCreateManyInput[] = [];
+    const historyExpenses: Prisma.ExpenseCreateManyInput[] = [];
+    for (let m = 0; m < 11; m += 1) {
+      const monthKey = `2026-${String(m + 1).padStart(2, '0')}`;
+      const revenue = monthRevenue[m] ?? 0;
+      const payrollTarget = Math.round(revenue * 0.35);
+      let allocated = 0;
+      payrollNames.forEach((person, index) => {
+        const amount = index === payrollNames.length - 1 ? payrollTarget - allocated : Math.round(payrollTarget * person.share);
+        allocated += amount;
+        historySalaries.push({
+          tenantId: TENANT_ID, id: `SAL-${String(100 + m * 4 + index).padStart(4, '0')}`, branchCode: person.branchCode, employeeId: person.employeeId, employeeName: person.name,
+          amount, payDate: day(`${monthKey}-25`), note: 'Gaji bulanan', recordedByUserId: OWNER_USER_ID,
+        });
+      });
+      const rent = Math.round(revenue * 0.08);
+      const utilities = Math.round(revenue * 0.05);
+      historyExpenses.push(
+        { tenantId: TENANT_ID, id: `EXP-${String(100 + m * 2).padStart(4, '0')}`, branchCode: null, label: 'Sewa & utilitas bulanan', category: 'Rent & utilities', amount: rent, expenseDate: day(`${monthKey}-05`), note: '', recordedByUserId: OWNER_USER_ID },
+        { tenantId: TENANT_ID, id: `EXP-${String(101 + m * 2).padStart(4, '0')}`, branchCode: null, label: 'Listrik & air bulanan', category: 'Water & electricity', amount: utilities, expenseDate: day(`${monthKey}-10`), note: '', recordedByUserId: OWNER_USER_ID },
+      );
+    }
+    await prisma.salaryRecord.createMany({ data: historySalaries });
+    await prisma.expense.createMany({ data: historyExpenses });
   }
 
   // Owner stock ledger, salary ledger, expenses

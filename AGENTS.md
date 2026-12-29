@@ -56,7 +56,8 @@ Jika sebuah tugas integrasi memang menuntut perubahan frontend (misalnya menamba
 
 Sumber kebenaran bentuk data: `laundry-management-fe/src/types/domain.ts`. Prefix semua route: `/api`.
 
-- **Auth:** `Authorization: Bearer <token>`. Saat ini frontend mengirim `SessionUser.id` sebagai token; bila backend mengembalikan token opaque di field `id`, frontend tidak perlu diubah. Jangan memutuskan mengubah `http.ts` tanpa persetujuan.
+- **Auth:** `Authorization: Bearer <token>`. Saat ini frontend mengirim `SessionUser.id` sebagai token; backend mengembalikan token opaque di field `id`. Jangan memutuskan mengubah `http.ts` tanpa persetujuan.
+- **Mode frontend:** default pengembangan adalah backend nyata (`VITE_USE_MOCK=false`, `VITE_API_BASE_URL=/api`, proxy Vite `/api` → `http://127.0.0.1:3000`). Jalankan backend + PostgreSQL dev sebelum `npm run dev` frontend. PIN cabang tidak pernah dikembalikan API; UI hanya menampilkan status `pinUpdatedByName`/`pinUpdatedAt`. Halaman login memakai `GET /api/auth/branches` (publik, tanpa PIN) untuk pilihan cabang POS; halaman login harus muat tanpa scroll pada viewport desktop umum (diuji 1024×600 s.d. 1440×900).
 - **Enum harus persis**:
   - `role`: `owner` | `employee`
   - `PaymentMethod`: `Cash`, `QRIS`, `Debit / Transfer`, `Customer wallet`

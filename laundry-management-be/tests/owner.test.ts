@@ -21,7 +21,10 @@ describe('owner API', () => {
     const finance = await app.inject({ method: 'GET', url: '/api/owner/finance?scope=ALL&from=2026-12-01&to=2026-12-16', headers: bearer(token) });
     expect(finance.statusCode).toBe(200);
     const data = finance.json();
-    expect(data).toMatchObject({ from: '2026-12-01', to: '2026-12-16', orders: 15, revenueJt: 0.7, payrollJt: 18.8, operatingJt: 5, totalExpensesJt: 23.8, netProfitJt: -23.1 });
+    expect(data).toMatchObject({ from: '2026-12-01', to: '2026-12-16', orders: 90, revenueJt: 26.6, payrollJt: 18.8, operatingJt: 5, totalExpensesJt: 23.8, netProfitJt: 2.8 });
+    expect(data.marginPct).toBeGreaterThan(0);
+    expect(data.revenueGrowthPct).toBeGreaterThan(0);
+    expect(data.ordersGrowthPct).toBeGreaterThan(0);
     expect(data.branchRows).toHaveLength(8);
     expect(data.monthly).toHaveLength(12);
     expect(data.monthly.find((row: { key: string }) => row.key === '2026-12')).toBeTruthy();
@@ -29,14 +32,14 @@ describe('owner API', () => {
 
     const dashboard = await app.inject({ method: 'GET', url: '/api/owner/dashboard?scope=ALL&from=2026-12-01&to=2026-12-16', headers: bearer(token) });
     expect(dashboard.statusCode).toBe(200);
-    expect(dashboard.json()).toMatchObject({ scope: 'ALL', totalOrders: 15, totalRevenueJt: 0.7, branchCount: 8, newCustomers: 0 });
+    expect(dashboard.json()).toMatchObject({ scope: 'ALL', totalOrders: 90, totalRevenueJt: 26.6, branchCount: 8, newCustomers: 0 });
     expect(dashboard.json().revenueTrend).toHaveLength(12);
     expect(dashboard.json().serviceMix.length).toBeGreaterThan(0);
     expect(dashboard.json().paymentMix.reduce((sum: number, row: { sharePct: number }) => sum + row.sharePct, 0)).toBeGreaterThan(90);
 
     const single = await app.inject({ method: 'GET', url: '/api/owner/finance?scope=KMG&from=2026-12-01&to=2026-12-16', headers: bearer(token) });
     expect(single.statusCode).toBe(200);
-    expect(single.json()).toMatchObject({ orders: 6, revenueJt: 0.2 });
+    expect(single.json()).toMatchObject({ orders: 16, revenueJt: 4 });
 
     const reports = await app.inject({ method: 'GET', url: '/api/owner/reports?scope=ALL&from=2026-12-01&to=2026-12-16', headers: bearer(token) });
     expect(reports.statusCode).toBe(200);

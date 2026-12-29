@@ -261,7 +261,13 @@ async function changePin(currentPin: string, newPin: string): Promise<void> {
 
 async function listBranches(): Promise<Branch[]> {
   await delay(60);
-  return clone(db.branches);
+  return clone(
+    db.branches.map((branch) => ({
+      ...branch,
+      pinUpdatedByName: branch.pinUpdatedByName ?? OWNER_NAME,
+      pinUpdatedAt: branch.pinUpdatedAt ?? REFERENCE_NOW,
+    })),
+  );
 }
 
 async function listCustomers(): Promise<Customer[]> {
@@ -745,6 +751,8 @@ async function addBranch(input: BranchInput): Promise<Branch> {
     operatingJt: 0,
     openedAt: TODAY,
     status: 'Open',
+    pinUpdatedByName: OWNER_NAME,
+    pinUpdatedAt: mockNow(),
   };
   db.branches.push(branch);
   for (const material of db.materials) material.stock[code] = 0;
@@ -762,6 +770,8 @@ async function updateBranchPin(code: string, pin: string): Promise<Branch> {
     throw new ApiError('CONFLICT', `PIN ${nextPin} is already used by another branch.`, 409);
   }
   branch.pin = nextPin;
+  branch.pinUpdatedByName = OWNER_NAME;
+  branch.pinUpdatedAt = mockNow();
   return clone(branch);
 }
 

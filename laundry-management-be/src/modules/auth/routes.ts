@@ -28,6 +28,20 @@ function splitTenantHint(raw: string): { tenantSlug: string | null; identifier: 
 }
 
 export async function authRoutes(app: FastifyInstance): Promise<void> {
+  /** Public list of active POS branches for the login branch picker. Never exposes PINs or tenant secrets. */
+  app.get('/auth/branches', async (_request, reply) => {
+    const prisma = getPrisma();
+    const tenants = await prisma.tenant.findMany({ where: { status: 'active' }, select: { id: true } });
+    const tenantIds = tenants.map((tenant) => tenant.id);
+    if (tenantIds.length === 0) return reply.send([]);
+    const branches = await prisma.branch.findMany({
+      where: { tenantId: { in: tenantIds }, status: 'Open' },
+      orderBy: [{ branchCode: 'asc' }],
+      select: { branchCode: true, name: true, city: true },
+    });
+    return reply.send(branches.map((branch) => ({ code: branch.branchCode, name: branch.name, city: branch.city })));
+  });
+
   app.post('/auth/login', async (request, reply) => {
     const body = loginSchema.parse(request.body ?? {});
     const prisma = getPrisma();

@@ -1,9 +1,16 @@
 import { env } from '@/lib/env';
 import { mockRepository } from '@/mocks/repository';
-import type { LoginInput, SessionUser } from '@/types/domain';
+import type { BranchOption, LoginInput, SessionUser } from '@/types/domain';
 import { httpRequest, jsonBody } from './http';
 
 export const authApi = {
+  /** Active branches for the POS login branch picker (public, contains no PINs). */
+  branches(): Promise<BranchOption[]> {
+    if (env.useMock) {
+      return mockRepository.listBranches().then((branches) => branches.map(({ code, name, city }) => ({ code, name, city })));
+    }
+    return httpRequest<BranchOption[]>('/auth/branches');
+  },
   login(input: LoginInput): Promise<SessionUser> {
     if (env.useMock) return mockRepository.login(input);
     return httpRequest<SessionUser>('/auth/login', { method: 'POST', body: jsonBody(input) });

@@ -426,7 +426,7 @@ function OwnerFrame() {
 
       <div className="flex min-w-0 flex-1 flex-col gap-4 lg:min-h-0">
         <OwnerTopbar onMenu={() => setDrawerOpen(true)} />
-        <main className="min-h-0 flex-1 rounded-[26px] border border-line bg-surface p-4 shadow-card sm:p-6 lg:overflow-y-auto xl:p-7">
+        <main className="relative min-h-0 flex-1 overscroll-contain rounded-[26px] border border-line bg-surface p-4 shadow-card sm:p-6 lg:overflow-y-auto xl:p-7">
           <Outlet />
         </main>
       </div>

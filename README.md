@@ -20,7 +20,7 @@ laundry-management/
 
 | Bagian | Status |
 |---|---|
-| `laundry-management-fe/` | **Existing, lengkap, frozen.** Dipindahkan dari `project-atasi/laundry-management-fe` tanpa perubahan isi. Git repo & remote tetap utuh. |
+| `laundry-management-fe/` | **Existing, terhubung ke backend.** Dipindahkan dari `project-atasi/laundry-management-fe`; penyesuaian integrasi minimal: proxy Vite `/api` → backend, default `VITE_USE_MOCK=false`, login ringkas tanpa scroll + pilihan cabang POS (daftar dari `GET /api/auth/branches`), status PIN cabang di Pengaturan → Cabang (PIN tidak ditampilkan), field `pinUpdatedByName`/`pinUpdatedAt` pada tipe `Branch`. |
 | `laundry-management-be/` | **Backend fungsional (ERD v0.3).** Fastify 5, Prisma 7.10, PostgreSQL, Zod 4, multi-tenant + RLS policies, autentikasi sesi opaque, modul auth, katalog, POS (shift/checkout/pay/stage/struk), Owner (dashboard/finance/reports/expenses/settings/branches/services/payroll/advance), inventaris lengkap. 30 test integrasi lulus. |
 | Database | Cluster PostgreSQL 19 lokal khusus proyek di `laundry-management-be/.pgdata` (port 55432): `atasi_laundry_dev` & `atasi_laundry_test`, sudah berisi 2 migrasi + seed. |
 | Root workspace | **Monorepo git** — root `laundry-management/` adalah git repository dengan remote `origin` → `https://github.com/Mantoariyansyah/Laundry-atasi.git`, branch `main`. Riwayat git frontend dipindahkan ke root. |
@@ -28,7 +28,7 @@ laundry-management/
 **Sudah berjalan di backend:**
 
 - `GET /api/health`
-- Auth: `POST /api/auth/login` (owner & kasir 1 langkah + auto-pilih akun; dukungan `slug:identifier` untuk multi-tenant), `POST /api/auth/logout`, `GET /api/auth/me`, `POST /api/auth/pin` (owner; revoke semua sesi)
+- Auth: `GET /api/auth/branches` (publik: daftar cabang aktif untuk pilihan cabang POS di halaman login; tanpa PIN), `POST /api/auth/login` (owner & kasir 1 langkah + auto-pilih akun; dukungan `slug:identifier` untuk multi-tenant), `POST /api/auth/logout`, `GET /api/auth/me`, `POST /api/auth/pin` (owner; revoke semua sesi)
 - Katalog: `GET /branches` (PIN tidak pernah dikembalikan; status `pinUpdatedByName`/`pinUpdatedAt`), `/customers`, `/services`, `/services/categories`, `/employees`, `/orders`, `/orders/:orderId`, `/inventory/materials`, `/inventory/movements`, `/inventory/transfers`
 - POS: `GET /pos/dashboard?date=`, `GET/POST /pos/shift`, `POST /pos/shift/open|close|reopen`, `POST /customers`, `POST /pos/checkout`, `POST /pos/orders/:orderId/pay`, `PATCH /pos/orders/:orderId/stage`, `GET /pos/receipts/latest|:orderId`
 - Owner: `GET /owner/dashboard|finance|reports` (agregasi nyata dari order/pengeluaran/gaji/stok), `POST /owner/finance/expenses`, `POST /owner/branches`, `PUT /owner/branches/:code/pin`, `POST /owner/orders/:orderId/advance`, `POST/PUT /owner/services`, `PUT /owner/services/:id/pricing`, `POST /owner/services/categories`, `POST /owner/employees`, `GET /owner/payroll`, `POST /owner/payroll/run`, `GET/PATCH /owner/settings`, `PUT /owner/settings/roles/:roleKey`
@@ -74,10 +74,11 @@ Environment frontend (lihat `laundry-management-fe/.env.example`):
 
 | Variabel | Default | Keterangan |
 |---|---|---|
-| `VITE_API_BASE_URL` | `/api` | Base URL backend. |
-| `VITE_USE_MOCK` | `true` | `true` = repository mock in-memory; `false` = HTTP ke backend. |
+| `VITE_API_BASE_URL` | `/api` | Base URL backend (relatif; diteruskan proxy Vite saat dev/preview). |
+| `VITE_USE_MOCK` | `false` | `false` = HTTP ke backend; `true` = repository mock in-memory. |
+| `VITE_API_PROXY_TARGET` | `http://127.0.0.1:3000` | Target proxy Vite untuk `/api` (dev & preview). |
 
-Saat ini belum ada file `.env`; frontend berjalan dalam mode mock. Jangan mengubah `.env` atau `vite.config.ts` tanpa persetujuan (integrasi membutuhkan proxy `/api` atau backend satu origin).
+File `.env` lokal sudah dibuat dengan nilai di atas (git-ignored); `.env.example` memuat default yang sama. Selama backend berjalan di `http://127.0.0.1:3000`, `npm run dev` di frontend langsung terhubung ke API melalui `http://localhost:5173/api/...` tanpa konfigurasi tambahan. Untuk memakai mock lagi, set `VITE_USE_MOCK=true` di `.env`.
 
 ---
 
@@ -130,7 +131,7 @@ Environment backend (lihat `laundry-management-be/.env.example`):
 - Cluster PostgreSQL utama di port 5432 (database `atasi_laundry_dev` milik user lain) tidak diubah.
 - Migrasi: `prisma/migrations/20261228165819_init` (skema ERD v0.3 + 95 FK komposit + CHECK + partial unique index shift Open + RLS policy) dan `20261229000000_allow_negative_stock` (menghapus CHECK qty ≥ 0 agar pengaturan `blockNegativeStock` dapat dikendalikan aplikasi).
 - **RLS:** policy `tenant_isolation_*` sudah aktif di semua tabel bisnis dan setiap request memanggil `set_config('app.tenant_id', …, true)` lewat `withTenant()`. Pada cluster lokal, role `atasi_app` adalah pemilik tabel sehingga policy belum dipaksa (owner bypass). Untuk produksi: pakai role aplikasi non-pemilik tanpa `BYPASSRLS` (atau `FORCE ROW LEVEL SECURITY`) dan fungsi `SECURITY DEFINER` untuk lookup login publik.
-- Seed demo: tenant `atasi` (slug `atasi`), 8 cabang + PIN demo, 23 permission + 4 role, 72 karyawan, 9 layanan + resep/override, 7 material + stok, 8 pelanggan, 16 order (termasuk `ORD-2493`, `ORD-2487`), shift `SFT-024` terbuka, mutasi kas, buku stok/gaji, pengeluaran, payroll, dan counter ID.
+- Seed demo: tenant `atasi` (slug `atasi`), 8 cabang + PIN demo, 23 permission + 4 role, 72 karyawan, 9 layanan + resep/override, 7 material + stok, 8 pelanggan, 16 order demo (termasuk `ORD-2493`, `ORD-2487`) + riwayat order sintetis 1 Jan–15 Des 2026 (total ±729 order) agar dasbor, pertumbuhan periode, dan laporan 12 bulan realistis; gaji & pengeluaran bulanan Jan–Nov; shift `SFT-024` terbuka, mutasi kas, buku stok/gaji, pengeluaran, payroll, dan counter ID. Seed dijalankan ulang setiap integration test (test penuh ±3,5 menit).
 
 **Catatan engine:** npm saat ini memberi peringatan `EBADENGINE` untuk dua dependency transitif Prisma (`hookified`, `hashery` meminta Node ≥ 22.18) pada Node 22.15; instalasi, generate, typecheck, test, dan build tetap berhasil. Upgrade Node ke ≥ 22.18 disarankan.
 

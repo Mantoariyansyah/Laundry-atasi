@@ -9,6 +9,7 @@ import { Button, Card, Field, InlineError, Input, Modal, Pill } from '@/componen
 import { useToast } from '@/hooks/useToast';
 import { useI18n } from '@/i18n/useI18n';
 import { errorMessage } from '@/lib/api-error';
+import { formatDateShort } from '@/lib/format';
 import { ownerApi } from '@/services/owner.service';
 import type { Branch } from '@/types/domain';
 
@@ -88,8 +89,8 @@ export function SettingsBranches({ branches }: { branches: Branch[] }) {
       toast.success(
         tr(`${branch.name} ditambahkan`, `${branch.name} added`),
         tr(
-          `Cabang ${branch.code} aktif dengan PIN kasir ${branch.pin}. Stok mulai dari nol — catat Stok Masuk untuk mengisi rak.`,
-          `Branch ${branch.code} is live with cashier PIN ${branch.pin}. Stock starts at zero — record Stock In to fill the shelves.`,
+          `Cabang ${branch.code} aktif dengan PIN kasir yang sudah diatur. Stok mulai dari nol — catat Stok Masuk untuk mengisi rak.`,
+          `Branch ${branch.code} is live with a cashier PIN set. Stock starts from zero — record Stock In to fill the shelves.`,
         ),
       );
     },
@@ -108,8 +109,8 @@ export function SettingsBranches({ branches }: { branches: Branch[] }) {
       toast.success(
         tr(`PIN kasir ${branch.code} diperbarui`, `Cashier PIN for ${branch.code} updated`),
         tr(
-          `Kasir ${branch.name} kini masuk dengan kode cabang ${branch.code} dan PIN ${branch.pin}.`,
-          `Cashiers at ${branch.name} now sign in with branch code ${branch.code} and PIN ${branch.pin}.`,
+          `Kasir ${branch.name} kini masuk dengan kode cabang ${branch.code} dan PIN baru yang baru saja diatur.`,
+          `Cashiers at ${branch.name} now sign in with branch code ${branch.code} and the new PIN that was just set.`,
         ),
       );
     },
@@ -151,7 +152,7 @@ export function SettingsBranches({ branches }: { branches: Branch[] }) {
     <>
       <Card className="p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <h2 className="text-[15px] leading-6 font-semibold tracking-[-0.01em] text-ink">
               {tr('Jaringan cabang', 'Branch network')}
             </h2>
@@ -162,7 +163,7 @@ export function SettingsBranches({ branches }: { branches: Branch[] }) {
               )}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex shrink-0 flex-wrap items-center gap-2.5">
             <Pill tone="forest">
               {tr(
                 `${branches.length} cabang · ${staff} staf`,
@@ -175,11 +176,16 @@ export function SettingsBranches({ branches }: { branches: Branch[] }) {
           </div>
         </div>
 
-        <div className="mt-5 grid gap-3 sm:grid-cols-2">
+        {/* items-stretch membuat semua card punya tinggi sama dalam satu baris grid */}
+        <div className="mt-5 grid items-stretch gap-3 sm:grid-cols-2">
           {branches.map((branch) => {
             const statusLabel = branch.status === 'Open' ? tr('Buka', 'Open') : branch.status;
             return (
-              <div key={branch.code} className="flex flex-col rounded-[16px] border border-line bg-[#fafbfa] p-4">
+              <div
+                key={branch.code}
+                className="relative flex h-full min-w-0 flex-col rounded-[16px] border border-line bg-[#fafbfa] p-4"
+              >
+                {/* Header card: kode + nama + status. min-h agar tinggi konsisten */}
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-2.5">
                     <span className="numeric inline-flex h-[26px] min-w-[38px] shrink-0 items-center justify-center rounded-[8px] bg-chip px-2 text-[10px] font-semibold tracking-[0.03em] text-muted">
@@ -193,61 +199,75 @@ export function SettingsBranches({ branches }: { branches: Branch[] }) {
                   <Pill tone="success">{statusLabel}</Pill>
                 </div>
 
+                {/* Detail: gunakan min-h tetap supaya baris sejajar antar card */}
                 <dl className="mt-3.5 space-y-1.5 text-[11px] leading-4 text-ink-2">
                   <div className="flex items-start gap-2">
                     <dt className="sr-only">{tr('Manajer', 'Manager')}</dt>
                     <UserRound className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
-                    <dd className="min-w-0 truncate">{branch.manager}</dd>
+                    <dd className="min-w-0 flex-1 truncate">{branch.manager}</dd>
                   </div>
                   <div className="flex items-start gap-2">
                     <dt className="sr-only">{tr('Alamat', 'Address')}</dt>
                     <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
-                    <dd className="min-w-0">{branch.address}</dd>
+                    <dd className="min-w-0 flex-1 break-words">{branch.address}</dd>
                   </div>
                   <div className="flex items-start gap-2">
                     <dt className="sr-only">{tr('Telepon', 'Phone')}</dt>
                     <Phone className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
-                    <dd className="numeric">{branch.phone}</dd>
+                    <dd className="numeric min-w-0 flex-1">{branch.phone}</dd>
                   </div>
                   <div className="flex items-start gap-2">
                     <dt className="sr-only">{tr('Jam buka', 'Open hours')}</dt>
                     <Clock3 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
-                    <dd>{branch.openHours}</dd>
+                    <dd className="min-w-0 flex-1">{branch.openHours}</dd>
                   </div>
                 </dl>
 
-                <div className="mt-3.5 flex items-center justify-between gap-2 rounded-[12px] bg-tint px-3 py-2">
-                  <span className="inline-flex items-center gap-1.5 text-[10.5px] leading-4 font-semibold text-forest-600">
+                {/* Blok PIN: gunakan flex-col di dalam supaya teks kiri & kanan sejajar atas */}
+                <div className="mt-3.5 flex items-start justify-between gap-2 rounded-[12px] bg-tint px-3 py-2">
+                  <span className="inline-flex shrink-0 items-center gap-1.5 pt-0.5 text-[10.5px] leading-4 font-semibold text-forest-600">
                     <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
                     {tr('PIN kasir', 'Cashier PIN')}
                   </span>
-                  <span className="flex items-center gap-2.5">
+                  <span className="flex min-w-0 flex-1 items-start justify-end gap-2.5 text-right">
                     <span
-                      className="numeric text-[13px] leading-5 font-semibold tracking-[0.18em] text-forest-600"
-                      aria-label={tr(`PIN kasir ${branch.code}`, `Cashier PIN ${branch.code}`)}
+                      className="min-w-0 text-[10.5px] leading-4 text-forest-600"
+                      aria-label={tr(`Status PIN kasir ${branch.code}`, `Cashier PIN status for ${branch.code}`)}
                     >
-                      {branch.pin}
+                      {branch.pinUpdatedByName && branch.pinUpdatedAt ? (
+                        <>
+                          {tr('Diatur oleh', 'Set by')} <span className="font-semibold">{branch.pinUpdatedByName}</span>
+                          <span className="block text-[10px] leading-4 text-muted">
+                            {tr('pada', 'on')} {formatDateShort(branch.pinUpdatedAt)}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="font-medium text-muted">{tr('Sudah diatur · tidak ditampilkan', 'Set · hidden for security')}</span>
+                      )}
                     </span>
                     <button
                       type="button"
                       onClick={() => openPin(branch)}
-                      aria-label={tr(`Ubah PIN kasir ${branch.code}`, `Change cashier PIN ${branch.code}`)}
-                      className="rounded-full px-1.5 py-0.5 text-[10.5px] leading-4 font-semibold text-forest-600 underline underline-offset-2 transition hover:text-forest"
+                      aria-label={tr(`Atur ulang PIN kasir ${branch.code}`, `Reset cashier PIN ${branch.code}`)}
+                      className="shrink-0 rounded-full px-1.5 py-0.5 text-[10.5px] leading-4 font-semibold text-forest-600 underline underline-offset-2 transition hover:text-forest"
                     >
-                      {tr('Ubah', 'Change')}
+                      {tr('Atur ulang', 'Reset')}
                     </button>
                   </span>
                 </div>
 
-                <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-line pt-3">
-                  <span className="inline-flex items-center gap-1.5 text-[10.5px] leading-4 text-muted">
-                    <Users className="h-3.5 w-3.5" aria-hidden="true" />
-                    {tr(
-                      `${branch.staffCount} staf · ${branch.customers.toLocaleString('id-ID')} pelanggan`,
-                      `${branch.staffCount} staff · ${branch.customers.toLocaleString('id-ID')} customers`,
-                    )}
+                {/* Footer: mt-auto supaya selalu nempel di bawah card → sejajar antar card */}
+                <div className="mt-auto flex items-center justify-between gap-2 border-t border-line pt-3">
+                  <span className="inline-flex min-w-0 items-center gap-1.5 text-[10.5px] leading-4 text-muted">
+                    <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate">
+                      {tr(
+                        `${branch.staffCount} staf · ${branch.customers.toLocaleString('id-ID')} pelanggan`,
+                        `${branch.staffCount} staff · ${branch.customers.toLocaleString('id-ID')} customers`,
+                      )}
+                    </span>
                   </span>
-                  <Link to="/owner/branches" className="text-[11px] font-semibold text-forest hover:underline">
+                  <Link to="/owner/branches" className="shrink-0 text-[11px] font-semibold text-forest hover:underline">
                     {tr('Buka cabang', 'Open branch')}
                   </Link>
                 </div>
@@ -257,7 +277,7 @@ export function SettingsBranches({ branches }: { branches: Branch[] }) {
         </div>
 
         <div className="mt-5 flex flex-col gap-2 rounded-[12px] bg-tint px-4 py-3 text-[10.5px] leading-4 text-forest-600 sm:flex-row sm:items-center sm:justify-between">
-          <span>
+          <span className="min-w-0">
             {tr(
               'Kasir masuk ke POS dengan kode cabang dan PIN kasir cabang tersebut. Gunakan pemilih cabang di bilah atas untuk memfokuskan dasbor ke satu cabang.',
               'Cashiers sign in to the POS with their branch code and that branch’s cashier PIN. Use the scope selector in the topbar to focus the dashboard on a single branch.',
